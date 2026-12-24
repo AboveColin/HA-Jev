@@ -26,3 +26,7 @@ home-assistant-intents==2026.8.28
 # tests/test_manifest.py imports the chain, so a new pin in a later Home Assistant
 # fails there rather than in every other module.
 PyTurboJPEG==1.8.3
+
+# habluetooth 10 removed recover_adapter, which the harness patches in a fixture that
+# every test uses.
+habluetooth==9.0.0
