@@ -67,6 +67,13 @@ A floor you name is a target of its own, as it is for Home Assistant's agent, so
 Dutch and German acted on the right floor, and six commands naming a device, a room
 or every light acted as before.
 
+A kind of device with nothing else, such as `turn off the lights`, is the room of the
+satellite that heard you, as it is for Home Assistant's agent. Before 1.24 it turned off
+every light in the house. Say `all` for that: `turn off all the lights`. Typed, or said
+to a satellite with no area, it still means the whole house. In two runs each, nine such
+commands in English, Dutch, German and Polish acted on the satellite's room, and seven
+commands for all the lights acted on the whole house.
+
 A room or floor command always carries the kinds of device the model was shown. Home
 Assistant otherwise acts on every exposed entity in the room, so "turn off the
 hallway" would reach a lock exposed there and unlock it.
@@ -92,6 +99,7 @@ says "Done."
 | An entity you did not expose to Assist | Never described to the model at all |
 | A hidden device named in full, next to an exposed one with a shorter name | Fallback. "Turn on the desk lamp" does not turn on "Lamp" |
 | No room and no device named | Refused, unless you allow it. `turn_off` is exempt. Below the confidence floor, fallback |
+| Only a kind of device named, and the satellite's room has none, such as "turn off the lights" in a hall without a light | Fallback. It does not widen to the whole house |
 | Several devices named by part of their names, such as "turn off the lamps" | Fallback. Home Assistant's intents have no target for some of the lights, and every light is the wrong answer |
 | Two kinds of device, no kind named, whole house | Asks which kind. With one kind exposed, it acts on that kind |
 | Two devices whose names fit the command equally well | Asks which one, see below |

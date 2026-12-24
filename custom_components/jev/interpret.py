@@ -573,8 +573,18 @@ def build_questions(
             {
                 "entity": "One particular device is named",
                 "area": "A room, an area or a floor is named, covering what is in it",
-                "everything": "Every device, or every device of one kind such as "
-                "all the lights, with no room, floor or device named",
+                # "turn off the lights" said to a satellite scored everything at
+                # 1.00 and turned off the whole house (issue #77). Home Assistant's
+                # own agent reads it as the satellite's room. With these two
+                # options, 9 such commands in 4 languages scored kind at 0.84 to
+                # 0.98, and 7 commands for all the lights scored everything at 0.98
+                # to 1.00, in two runs each. Two other wordings kept "turn off the
+                # lights" at everything.
+                "kind": "A kind of device is named without a word like all or every, "
+                "such as the lights or the lamp, and no room, floor or device",
+                "everything": "Every device, or every device of one kind, because the "
+                "command says all, every, everything, everywhere or the whole house, "
+                "such as all the lights",
                 NONE: "No target is named at all",
             },
         ),
@@ -817,6 +827,8 @@ def interpret(
         and target.choice == "entity"
         and target.confidence >= min_confidence
     )
+    kind_alone = _kind_named_alone(target, area, entity, snapshot, min_confidence)
+    kind_domain = _sure_domain(choice("domain"), snapshot, min_confidence)
     if (
         entity is not None
         and entity.choice != NONE
@@ -850,9 +862,27 @@ def interpret(
         and floor.confidence >= min_confidence
     ):
         slots["floor"] = {"value": floor.choice}
+    elif heard_in is not None and kind_alone is not None and kind_domain is not None:
+        if noul("plural") >= PLURAL_FLOOR:
+            return out("several devices named by part of their name")
+        room = next(
+            (
+                e.area
+                for e in snapshot.entities
+                if e.area_id == heard_in and e.domain == kind_domain
+            ),
+            None,
+        )
+        if room is None:
+            # Acting on the whole house instead is a guess that is hard to undo.
+            return out("only a kind of device named, and this room has none")
+        slots["area"] = {"value": room}
+        slots["domain"] = {"value": [kind_domain]}
+    elif heard_in is not None and kind_alone == "kind":
+        return out("only a kind of device named, and the kind is not sure")
     elif (
         target is not None
-        and target.choice == "everything"
+        and target.choice in ("everything", "kind")
         and target.confidence >= min_confidence
     ):
         # "de lampen" and "les lampes" are every light as often as some, and
@@ -954,6 +984,51 @@ def interpret(
         targets_everything=targets_everything,
         needs_level=needs_level,
     )
+
+
+def _kind_named_alone(
+    target: ChoiceAnswer | None,
+    area: ChoiceAnswer | None,
+    entity: ChoiceAnswer | None,
+    snapshot: HomeSnapshot,
+    min_confidence: float,
+) -> str | None:
+    """How sure it is that a command names a kind of device and nothing else.
+
+    "kind" when the model says so. "nothing named" when it does not commit to that,
+    but is sure that no room and no device is named. Reported on issue #77: "Zgaś
+    światła" scored kind at 0.49 to 0.56, with no room at 0.91 and no device at 1.00.
+    """
+    if target is None or target.choice not in ("kind", NONE):
+        return None
+    if target.choice == "kind" and target.confidence >= min_confidence:
+        return "kind"
+
+    def is_sure_none(answer: ChoiceAnswer | None) -> bool:
+        return (
+            answer is not None
+            and answer.choice == NONE
+            and answer.confidence >= min_confidence
+        )
+
+    if is_sure_none(entity) and (not snapshot.areas or is_sure_none(area)):
+        return "nothing named"
+    return None
+
+
+def _sure_domain(
+    domain: ChoiceAnswer | None, snapshot: HomeSnapshot, min_confidence: float
+) -> str | None:
+    """The kind of device a command names, or the only kind the model was shown."""
+    if len(snapshot.domains) == 1:
+        return snapshot.domains[0]
+    if (
+        domain is not None
+        and domain.choice != NONE
+        and domain.confidence >= min_confidence
+    ):
+        return domain.choice
+    return None
 
 
 def _temperature(

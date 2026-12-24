@@ -3005,3 +3005,88 @@ async def test_a_split_between_a_question_and_a_command_goes_out(
 
     trace = warm_house.runtime_data.conversation_traces[0]
     assert trace["reason"] == "action confidence 0.47 below 0.60"
+
+
+# --- a kind of device alone, said to a satellite (issue #77) ------------------
+
+
+def a_kind_alone(confidence=0.85, target="kind", domain="light", domain_confidence=0.95):
+    return answer_set(
+        action=ChoiceAnswer(choice="turn_off", probabilities={}, confidence=0.95),
+        target_type=ChoiceAnswer(choice=target, probabilities={}, confidence=confidence),
+        entity=ChoiceAnswer(choice=NONE, probabilities={}, confidence=0.95),
+        area=ChoiceAnswer(choice=NONE, probabilities={}, confidence=0.91),
+        domain=ChoiceAnswer(
+            choice=domain, probabilities={}, confidence=domain_confidence
+        ),
+    )
+
+
+async def turned_off_by(hass, house, mock_client, answers, room=None):
+    """Say "turn off the lights" and return what was turned off, and the reason."""
+    mock_client.ask.return_value = build_response(**answers)
+    calls = []
+    hass.services.async_register("light", "turn_off", lambda call: calls.append(call))
+    await conversation.async_converse(
+        hass,
+        "turn off the lights",
+        None,
+        Context(),
+        language="en",
+        agent_id=AGENT,
+        device_id=a_satellite_in(hass, house, room) if room else None,
+    )
+    await hass.async_block_till_done()
+    turned_off = sorted(e for call in calls for e in call.data["entity_id"])
+    return turned_off, house.runtime_data.conversation_traces[-1]["reason"]
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        a_kind_alone(),
+        a_kind_alone(confidence=0.5),
+        a_kind_alone(confidence=0.39, target=NONE),
+    ],
+)
+async def test_a_kind_alone_is_the_room_of_the_satellite(
+    hass, house, mock_client, answers
+):
+    turned_off, _ = await turned_off_by(hass, house, mock_client, answers, "Office")
+    assert turned_off == ["light.office"]
+
+
+async def test_all_of_a_kind_said_to_a_satellite_is_still_the_house(
+    hass, house, mock_client
+):
+    answers = a_kind_alone(0.95, target="everything")
+    turned_off, _ = await turned_off_by(hass, house, mock_client, answers, "Office")
+    assert {"light.kitchen", "light.office"} <= set(turned_off)
+
+
+async def test_a_kind_alone_with_no_satellite_is_still_the_house(
+    hass, house, mock_client
+):
+    turned_off, _ = await turned_off_by(hass, house, mock_client, a_kind_alone())
+    assert {"light.kitchen", "light.office"} <= set(turned_off)
+
+
+async def test_a_kind_the_room_does_not_have_does_not_widen_to_the_house(
+    hass, house, mock_client
+):
+    ar.async_get(hass).async_get_or_create("Hall")
+    turned_off, reason = await turned_off_by(
+        hass, house, mock_client, a_kind_alone(), "Hall"
+    )
+    assert turned_off == []
+    assert reason == "only a kind of device named, and this room has none"
+
+
+async def test_an_unsure_kind_falls_back(hass, house, mock_client):
+    # With one kind of device exposed, there is nothing to be unsure about.
+    hass.states.async_set("switch.fan", "on", {"friendly_name": "Fan"})
+    async_expose_entity(hass, conversation.DOMAIN, "switch.fan", True)
+    turned_off, _ = await turned_off_by(
+        hass, house, mock_client, a_kind_alone(domain_confidence=0.3), "Office"
+    )
+    assert turned_off == []
