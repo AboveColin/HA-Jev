@@ -378,6 +378,7 @@ async def test_reauth_moves_the_unique_id_too(hass, mock_client, config_entry):
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()  # the entry loads again with the new key
     assert config_entry.data[CONF_API_KEY] == "renewed-key"
     assert config_entry.unique_id == _entry_id("renewed-key")
 
