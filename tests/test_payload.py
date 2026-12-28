@@ -37,7 +37,7 @@ class _Response:
 
 
 class _Post:
-    def __init__(self, session: "_Session") -> None:
+    def __init__(self, session: _Session) -> None:
         self._session = session
 
     async def __aenter__(self) -> _Response:
